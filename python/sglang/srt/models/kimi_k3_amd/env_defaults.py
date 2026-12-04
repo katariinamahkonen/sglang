@@ -2,9 +2,15 @@
 
 import os
 
+from sglang.srt.environ import envs
+
 K31_BF16_TUNED_GEMM = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "kimi_k31_bf16_tuned_gemm.csv"
 )
+
+# With the op, torch's cache starves HSA queue scratch at 128K
+# (HSA_STATUS_ERROR_OUT_OF_RESOURCES); the cookbook's 6 or 10 is too small.
+_SDMA_RUNTIME_RESERVE_GB = 22.0
 
 
 def apply_kimi_k31_rocm_env_defaults() -> None:
@@ -14,6 +20,9 @@ def apply_kimi_k31_rocm_env_defaults() -> None:
     os.environ.setdefault("AITER_OPUS_STAGE2_FP8", "0")
     # the same experts as AITER's biased top-k, in under half its time
     os.environ.setdefault("SGLANG_K3_RADIX4_TOPK", "1")
+    if envs.SGLANG_ROCM_K3_SDMA_MOE.get():
+        reserve = envs.SGLANG_ROCM_RUNTIME_RESERVE_GB
+        reserve.set(max(reserve.get(), _SDMA_RUNTIME_RESERVE_GB))
     if "AITER_CONFIG_GEMM_BF16" not in os.environ:
         from sglang.srt.utils.aiter_tuned_tables import GEMM_BF16, install_intree_table
 
