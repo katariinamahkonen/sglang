@@ -2949,6 +2949,8 @@ class KimiK3MLAAttention(DeepseekV2AttentionMLA):
             )
             self._pre_o_proj_out: Optional[torch.Tensor] = None
             self._return_pre_o_proj = False
+            self._return_pre_vup = False
+            self._pre_vup_out: Optional[torch.Tensor] = None
             _orig_o_proj_forward = self.o_proj.forward
 
             def _gated_o_proj_forward(x, *args, **kwargs):
@@ -3053,6 +3055,31 @@ class KimiK3MLAAttention(DeepseekV2AttentionMLA):
         return super().forward(
             positions, hidden_states, forward_batch, zero_allocator, **kwargs
         )
+
+    def forward_pre_vup(
+        self,
+        *,
+        hidden_states: torch.Tensor,
+        positions: torch.Tensor,
+        forward_batch: ForwardBatch,
+        zero_allocator: BumpAllocator,
+        **kwargs,
+    ) -> torch.Tensor:
+        """The attention up to the sparse MLA output in latent space [tokens, heads, kv_lora_rank], before W_UV:
+        the monokernel's DSA path (wide.py) runs the V up-projection, the output gate and o_proj in its own launch.
+        Clears the gate's pending state the o_proj wrapper would have consumed (the wrapper is not reached)."""
+        assert not self.__dict__.get("_return_pre_vup"), "forward_pre_vup is not re-entrant"
+        self._return_pre_vup, self._pre_vup_out = True, None
+        try:
+            self.forward(positions, hidden_states, forward_batch, zero_allocator, **kwargs)
+            out = self._pre_vup_out
+        finally:
+            self._return_pre_vup, self._pre_vup_out = False, None
+            self._gate_hidden_states = None
+            self._gate_pending_stream = None
+        if out is None:
+            raise RuntimeError("MLA forward returned without reaching the sparse MLA output")
+        return out
 
     def forward_pre_o_proj(
         self,

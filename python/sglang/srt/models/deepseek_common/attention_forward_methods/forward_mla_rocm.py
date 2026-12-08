@@ -1302,6 +1302,11 @@ class DeepseekMLARocmForwardMixin:
                     )
                     attn_output = attn_output.transpose(0, 1)
         attn_output = attn_output.view(-1, self.num_local_heads, self.kv_lora_rank)
+        if self.__dict__.get("_return_pre_vup"):
+            # the monokernel's DSA path (wide.py): the sparse MLA output in latent space, before W_UV; the V up-projection,
+            # the output gate and o_proj run in the wide launch. The caller ignores the return value.
+            self._pre_vup_out = attn_output
+            return attn_output
 
         _kvb_v = None
         if _SGLANG_EXPERIMENTAL_LORA_OPTI:
